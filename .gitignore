@@ -1,0 +1,71 @@
+# ============================================
+# SECRETS - never commit these
+# ============================================
+.env
+.env.*
+*.env
+profiles.yml
+**/profiles.yml
+
+# ============================================
+# Python
+# ============================================
+araap-env/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.ipynb_checkpoints/
+
+# ============================================
+# Data files - too large / may be sensitive
+# ============================================
+*.csv
+*.xlsx
+*.parquet
+
+# ============================================
+# dbt artifacts
+# ============================================
+target/
+dbt_packages/
+logs/
+.user.yml
+
+# ============================================
+# Airflow local files
+# ============================================
+airflow/
+airflow.db
+airflow-webserver.pid
+webserver_config.py
+standalone_admin_password.txt
+
+# ============================================
+# Metabase
+# ============================================
+metabase.jar
+metabase.db/
+metabase.log
+
+# ============================================
+# OS / editor junk
+# ============================================
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+# Metabase database & plugins
+metabase.db*
+metabase.db.*
+plugins/
+*.metabase-driver.jar
+
+# dbt sample/tutorial projects - not part of this project
+jaffle_shop/
+jaffle_shop_1/
+
+# Exploration scratch (optional - remove if you want it public)
+explore.py
