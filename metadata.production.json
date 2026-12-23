@@ -1,0 +1,248 @@
+{
+  "_comment": "ARAAP pipeline config. The notebooks read this to know WHAT to load and HOW to shape it — no table names are hard-coded in code. Keys starting with _ are comments and ignored.",
+
+  "data_product": "ARAAP — Accident Risk Analytics Platform",
+
+  "_comment_defaults": "Settings that apply to every table unless overridden.",
+  "defaults": {
+    "_comment_csv": "How to read the raw CSV files downloaded from the portal.",
+    "csv_options": { "header": true, "delimiter": ",", "encoding": "UTF-8", "quote": "\"", "multiline": false },
+
+    "_comment_bronze": "Extra tracking columns Bronze stamps on every row so we always know where a row came from and when.",
+    "bronze": { "lineage_columns": ["_ingested_at_utc", "_source_file", "_batch_id", "_row_hash"] }
+  },
+
+  "_comment_entities": "The 9 source tables. Each entry = one CSV in, one Delta table out per layer. 'silver_mode' tells Silver how to load it: 'scd2' keeps history, 'overwrite' replaces each run. 'data_quality' = rules the DQ notebook runs against the silver table.",
+  "_comment_dq_rules": "Rule types: not_null {columns}, unique {columns}, accepted_values {column, ref=reference set name}, non_negative {columns}, range {column, min, max} (min/max may be 'today' for dates). Each rule also has a 'severity' (error|warn).",
+  "entities": [
+    {
+      "_comment": "Master crash record — ONE row per crash. This is the hub everything joins to. SCD2 = keep history because the government re-publishes corrected rows.",
+      "name": "accident",
+      "source": { "path_pattern": "Files/dataset/accident.csv" },
+      "silver_mode": "scd2",
+      "scd2_business_key": ["ACCIDENT_NO"],
+      "columns": [
+        { "name": "ACCIDENT_NO",        "type": "string",  "_": "unique crash id — the key" },
+        { "name": "ACCIDENT_DATE",      "type": "date",    "format": "yyyy-MM-dd" },
+        { "name": "ACCIDENT_TIME",      "type": "string",  "format": "HH:mm:ss" },
+        { "name": "ACCIDENT_TYPE",      "type": "integer", "_": "code; label in ACCIDENT_TYPE_DESC" },
+        { "name": "ACCIDENT_TYPE_DESC", "type": "string" },
+        { "name": "DAY_OF_WEEK",        "type": "integer" },
+        { "name": "DAY_WEEK_DESC",      "type": "string" },
+        { "name": "DCA_CODE",           "type": "string",  "_": "crash manoeuvre code; label in DCA_DESC" },
+        { "name": "DCA_DESC",           "type": "string" },
+        { "name": "LIGHT_CONDITION",    "type": "integer" },
+        { "name": "NODE_ID",            "type": "integer", "_": "links to the node table for location" },
+        { "name": "ROAD_GEOMETRY",      "type": "integer" },
+        { "name": "ROAD_GEOMETRY_DESC", "type": "string" },
+        { "name": "SEVERITY",           "type": "integer", "_": "1 Fatal 2 Serious 3 Other 4 Non-injury" },
+        { "name": "SPEED_ZONE",         "type": "string",  "_": "string keeps leading zeros like 040" },
+        { "name": "POLICE_ATTEND",      "type": "integer" },
+        { "name": "NO_OF_VEHICLES",     "type": "integer" },
+        { "name": "NO_PERSONS",         "type": "integer", "_": "total people involved" },
+        { "name": "NO_PERSONS_KILLED",  "type": "integer" },
+        { "name": "NO_PERSONS_INJ_2",   "type": "integer", "_": "seriously injured" },
+        { "name": "NO_PERSONS_INJ_3",   "type": "integer", "_": "other injuries" },
+        { "name": "NO_PERSONS_NOT_INJ", "type": "integer" }
+      ],
+      "data_quality": [
+        { "rule": "not_null",        "columns": ["ACCIDENT_NO", "ACCIDENT_DATE", "SEVERITY"], "severity": "error" },
+        { "rule": "unique",          "columns": ["ACCIDENT_NO"],                               "severity": "error" },
+        { "rule": "accepted_values", "column": "SEVERITY",        "ref": "severity",        "severity": "error" },
+        { "rule": "accepted_values", "column": "ACCIDENT_TYPE",   "ref": "accident_type",   "severity": "warn" },
+        { "rule": "accepted_values", "column": "LIGHT_CONDITION", "ref": "light_condition", "severity": "warn" },
+        { "rule": "accepted_values", "column": "ROAD_GEOMETRY",   "ref": "road_geometry",   "severity": "warn" },
+        { "rule": "non_negative",    "columns": ["NO_PERSONS", "NO_PERSONS_KILLED", "NO_PERSONS_INJ_2", "NO_PERSONS_INJ_3", "NO_PERSONS_NOT_INJ", "NO_OF_VEHICLES"], "severity": "error" },
+        { "rule": "range",           "column": "ACCIDENT_DATE", "min": "2012-01-01", "max": "today", "severity": "warn" }
+      ]
+    },
+
+    {
+      "_comment": "Geographic node for each crash — gives LGA, coordinates and urban type. Replaces the old flat file as the source of geography.",
+      "name": "node",
+      "source": { "path_pattern": "Files/dataset/node.csv" },
+      "silver_mode": "overwrite",
+      "columns": [
+        { "name": "ACCIDENT_NO",    "type": "string" },
+        { "name": "NODE_ID",        "type": "integer" },
+        { "name": "NODE_TYPE",      "type": "string" },
+        { "name": "LGA_NAME",       "type": "string",  "_": "local government area" },
+        { "name": "DEG_URBAN_NAME", "type": "string",  "_": "urban / rural classification" },
+        { "name": "LATITUDE",       "type": "double" },
+        { "name": "LONGITUDE",      "type": "double" },
+        { "name": "POSTCODE_CRASH", "type": "string" }
+      ],
+      "data_quality": [
+        { "rule": "not_null", "columns": ["ACCIDENT_NO"],                       "severity": "error" },
+        { "rule": "range",    "column": "LATITUDE",  "min": -39.5, "max": -33.5, "severity": "warn" },
+        { "rule": "range",    "column": "LONGITUDE", "min": 140.5, "max": 150.5, "severity": "warn" }
+      ]
+    },
+
+    {
+      "_comment": "Road/street detail for each crash (road name, type, direction).",
+      "name": "accident_location",
+      "source": { "path_pattern": "Files/dataset/accident_location.csv" },
+      "silver_mode": "overwrite",
+      "columns": [
+        { "name": "ACCIDENT_NO",        "type": "string" },
+        { "name": "NODE_ID",            "type": "integer" },
+        { "name": "ROAD_NAME",          "type": "string" },
+        { "name": "ROAD_TYPE",          "type": "string" },
+        { "name": "ROAD_ROUTE_1",       "type": "string" },
+        { "name": "DISTANCE_LOCATION",  "type": "integer" },
+        { "name": "DIRECTION_LOCATION", "type": "string" }
+      ],
+      "data_quality": [
+        { "rule": "not_null", "columns": ["ACCIDENT_NO"], "severity": "error" }
+      ]
+    },
+
+    {
+      "_comment": "ONE row per PERSON in a crash. The big upgrade — lets us analyse pedestrians, cyclists, ages, injuries. Many rows per crash.",
+      "name": "person",
+      "source": { "path_pattern": "Files/dataset/person.csv" },
+      "silver_mode": "scd2",
+      "scd2_business_key": ["ACCIDENT_NO", "PERSON_ID"],
+      "columns": [
+        { "name": "ACCIDENT_NO",         "type": "string" },
+        { "name": "PERSON_ID",           "type": "string" },
+        { "name": "VEHICLE_ID",          "type": "string" },
+        { "name": "SEX",                 "type": "string" },
+        { "name": "AGE_GROUP",           "type": "string" },
+        { "name": "INJ_LEVEL",           "type": "integer", "_": "injury level for this person" },
+        { "name": "INJ_LEVEL_DESC",      "type": "string" },
+        { "name": "ROAD_USER_TYPE",      "type": "string",  "_": "driver / pedestrian / cyclist etc." },
+        { "name": "ROAD_USER_TYPE_DESC", "type": "string" },
+        { "name": "SEATING_POSITION",    "type": "string" },
+        { "name": "HELMET_BELT_WORN",    "type": "string" },
+        { "name": "TAKEN_HOSPITAL",      "type": "string" }
+      ],
+      "data_quality": [
+        { "rule": "not_null",        "columns": ["ACCIDENT_NO", "PERSON_ID"], "severity": "error" },
+        { "rule": "unique",          "columns": ["ACCIDENT_NO", "PERSON_ID"], "severity": "error" },
+        { "rule": "accepted_values", "column": "SEX",       "ref": "sex",      "severity": "warn" },
+        { "rule": "accepted_values", "column": "INJ_LEVEL", "ref": "severity", "severity": "warn" }
+      ]
+    },
+
+    {
+      "_comment": "ONE row per VEHICLE in a crash. Lets us analyse vehicle types (heavy, motorcycle, etc.). Many rows per crash.",
+      "name": "vehicle",
+      "source": { "path_pattern": "Files/dataset/vehicle.csv" },
+      "silver_mode": "overwrite",
+      "columns": [
+        { "name": "ACCIDENT_NO",          "type": "string" },
+        { "name": "VEHICLE_ID",           "type": "string" },
+        { "name": "VEHICLE_TYPE",         "type": "string" },
+        { "name": "VEHICLE_TYPE_DESC",    "type": "string" },
+        { "name": "VEHICLE_BODY_STYLE",   "type": "string" },
+        { "name": "VEHICLE_MAKE",         "type": "string" },
+        { "name": "VEHICLE_YEAR_MANUF",   "type": "integer" },
+        { "name": "TOTAL_NO_OCCUPANTS",   "type": "integer" },
+        { "name": "ROAD_SURFACE_TYPE",    "type": "string" },
+        { "name": "TRAFFIC_CONTROL",      "type": "string" },
+        { "name": "TRAFFIC_CONTROL_DESC", "type": "string" },
+        { "name": "LEVEL_OF_DAMAGE",      "type": "string" },
+        { "name": "FUEL_TYPE",            "type": "string" }
+      ],
+      "data_quality": [
+        { "rule": "not_null",     "columns": ["ACCIDENT_NO", "VEHICLE_ID"], "severity": "error" },
+        { "rule": "unique",       "columns": ["ACCIDENT_NO", "VEHICLE_ID"], "severity": "error" },
+        { "rule": "non_negative", "columns": ["TOTAL_NO_OCCUPANTS"],         "severity": "warn" }
+      ]
+    },
+
+    {
+      "_comment": "Sequence of events within a crash (what hit what). Many rows per crash.",
+      "name": "accident_event",
+      "source": { "path_pattern": "Files/dataset/accident_event.csv" },
+      "silver_mode": "overwrite",
+      "columns": [
+        { "name": "ACCIDENT_NO",            "type": "string" },
+        { "name": "EVENT_SEQ_NO",           "type": "integer" },
+        { "name": "EVENT_TYPE",             "type": "string" },
+        { "name": "EVENT_TYPE_DESC",        "type": "string" },
+        { "name": "VEHICLE_1_ID",           "type": "string" },
+        { "name": "VEHICLE_1_COLL_PT",      "type": "string" },
+        { "name": "VEHICLE_1_COLL_PT_DESC", "type": "string" },
+        { "name": "VEHICLE_2_ID",           "type": "string" },
+        { "name": "VEHICLE_2_COLL_PT",      "type": "string" },
+        { "name": "VEHICLE_2_COLL_PT_DESC", "type": "string" },
+        { "name": "OBJECT_TYPE",            "type": "string" },
+        { "name": "OBJECT_TYPE_DESC",       "type": "string" },
+        { "name": "PERSON_ID",              "type": "string" }
+      ],
+      "data_quality": [
+        { "rule": "not_null", "columns": ["ACCIDENT_NO", "EVENT_SEQ_NO"], "severity": "error" },
+        { "rule": "unique",   "columns": ["ACCIDENT_NO", "EVENT_SEQ_NO"], "severity": "error" }
+      ]
+    },
+
+    {
+      "_comment": "Weather at the crash. Can be several rows per crash; we keep SEQ=1 for the main join in gold.",
+      "name": "atmospheric_cond",
+      "source": { "path_pattern": "Files/dataset/atmospheric_cond.csv" },
+      "silver_mode": "overwrite",
+      "columns": [
+        { "name": "ACCIDENT_NO",       "type": "string" },
+        { "name": "ATMOSPH_COND",      "type": "integer" },
+        { "name": "ATMOSPH_COND_DESC", "type": "string" },
+        { "name": "ATMOSPH_COND_SEQ",  "type": "integer" }
+      ],
+      "data_quality": [
+        { "rule": "not_null",        "columns": ["ACCIDENT_NO", "ATMOSPH_COND", "ATMOSPH_COND_SEQ"], "severity": "error" },
+        { "rule": "unique",          "columns": ["ACCIDENT_NO", "ATMOSPH_COND_SEQ"],                 "severity": "error" },
+        { "rule": "accepted_values", "column": "ATMOSPH_COND", "ref": "atmospheric_cond",            "severity": "warn" }
+      ]
+    },
+
+    {
+      "_comment": "Road surface at the crash (dry/wet/etc.). Several rows per crash; keep SEQ=1 for the join in gold.",
+      "name": "road_surface_cond",
+      "source": { "path_pattern": "Files/dataset/road_surface_cond.csv" },
+      "silver_mode": "overwrite",
+      "columns": [
+        { "name": "ACCIDENT_NO",       "type": "string" },
+        { "name": "SURFACE_COND",      "type": "integer" },
+        { "name": "SURFACE_COND_DESC", "type": "string" },
+        { "name": "SURFACE_COND_SEQ",  "type": "integer" }
+      ],
+      "data_quality": [
+        { "rule": "not_null",        "columns": ["ACCIDENT_NO", "SURFACE_COND", "SURFACE_COND_SEQ"], "severity": "error" },
+        { "rule": "unique",          "columns": ["ACCIDENT_NO", "SURFACE_COND_SEQ"],                 "severity": "error" },
+        { "rule": "accepted_values", "column": "SURFACE_COND", "ref": "surface_cond",                "severity": "warn" }
+      ]
+    },
+
+    {
+      "_comment": "Finer detail on the crash movement (sub-DCA codes). Many rows per crash.",
+      "name": "sub_dca",
+      "source": { "path_pattern": "Files/dataset/sub_dca.csv" },
+      "silver_mode": "overwrite",
+      "columns": [
+        { "name": "ACCIDENT_NO",       "type": "string" },
+        { "name": "SUB_DCA_SEQ",       "type": "integer" },
+        { "name": "SUB_DCA_CODE",      "type": "string" },
+        { "name": "SUB_DCA_CODE_DESC", "type": "string" }
+      ],
+      "data_quality": [
+        { "rule": "not_null", "columns": ["ACCIDENT_NO", "SUB_DCA_SEQ"], "severity": "error" },
+        { "rule": "unique",   "columns": ["ACCIDENT_NO", "SUB_DCA_SEQ"], "severity": "warn" }
+      ]
+    }
+  ],
+
+  "_comment_reference": "Code-to-label lookups. Most tables already carry a *_DESC column, so these are mainly a safety net / for building clean dimension names in gold, and the accepted_values DQ rules point at them by name.",
+  "reference_data": {
+    "sets": {
+      "severity":         { "1": "Fatal", "2": "Serious injury", "3": "Other injury", "4": "Non injury" },
+      "light_condition":  { "1": "Day", "2": "Dusk/Dawn", "3": "Dark street lights on", "4": "Dark street lights off", "5": "Dark no street lights", "6": "Dark street lights unknown", "9": "Unknown" },
+      "road_geometry":    { "1": "Cross intersection", "2": "T intersection", "3": "Y intersection", "4": "Multiple intersections", "5": "Not at intersection", "6": "Dead end", "7": "Road closure", "8": "Private property", "9": "Unknown" },
+      "surface_cond":     { "1": "Dry", "2": "Wet", "3": "Muddy", "4": "Snowy", "5": "Icy", "9": "Unknown" },
+      "atmospheric_cond": { "1": "Clear", "2": "Raining", "3": "Snowing", "4": "Fog", "5": "Smoke", "6": "Dust", "7": "Strong winds", "9": "Not known" },
+      "accident_type":    { "1": "Collision with vehicle", "2": "Struck pedestrian", "3": "Struck animal", "4": "Collision with a fixed object", "5": "Collision with some other object", "6": "Vehicle overturned (no collision)", "7": "Fell in/from vehicle", "8": "No collision and no object struck", "9": "Other accident" },
+      "sex":              { "M": "Male", "F": "Female", "U": "Unknown" }
+    }
+  }
+}

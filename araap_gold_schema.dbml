@@ -1,0 +1,286 @@
+// =====================================================================
+//  ARAAP – Gold Layer Star Schema (Road Crash Analytics)
+// ---------------------------------------------------------------------
+//  HOW TO READ THIS DIAGRAM
+//  • The navy tables in the middle are the CRASH RECORDS (facts).
+//    Each row is one crash, one person, one vehicle or one event.
+//  • Every other table is a LOOKUP (dimension) that describes a crash:
+//    WHEN it happened, WHERE it happened, the ROAD & WEATHER conditions,
+//    WHAT KIND of crash it was, and WHO / WHAT was involved.
+//  • Lines connect a record to the lookup that explains its codes.
+//
+//  COLOUR KEY
+//    Navy   – Crash records (facts)
+//    Blue   – When it happened
+//    Teal   – Where it happened
+//    Green  – Road & weather conditions
+//    Amber  – Crash type & severity
+//    Purple – People involved
+//    Slate  – Vehicles involved
+//    Rose   – Crash event sequence
+// =====================================================================
+
+
+// ---------------------------------------------------------------------
+//  1. CRASH RECORDS  (facts – the centre of the diagram)
+// ---------------------------------------------------------------------
+
+Table fact_accident [headercolor: #1E3A5F] {
+  accident_no          varchar [pk, note: 'Unique crash ID']
+  date_key             int     [ref: > dim_date.date_key]
+  time_key             int     [ref: > dim_time.time_key]
+  severity_key         int     [ref: > dim_severity.severity_key]
+  accident_type_key    int     [ref: > dim_accident_type.accident_type_key]
+  light_condition_key  int     [ref: > dim_light_condition.light_condition_key]
+  road_geometry_key    int     [ref: > dim_road_geometry.road_geometry_key]
+  dca_key              int     [ref: > dim_dca.dca_key]
+  surface_cond_key     int     [ref: > dim_surface_condition.surface_cond_key]
+  atmos_cond_key       int     [ref: > dim_atmospheric_cond.atmos_cond_key]
+  location_key         int     [ref: > dim_location.location_key]
+  speed_zone           varchar [note: 'Posted speed limit']
+  police_attend        varchar [note: 'Did police attend the scene?']
+  no_of_vehicles       int     [note: 'Vehicles involved']
+  no_persons           int     [note: 'People involved']
+  no_persons_killed    int     [note: 'People killed']
+  no_persons_inj_2     int     [note: 'People seriously injured']
+  no_persons_inj_3     int     [note: 'People with other injuries']
+  no_persons_not_inj   int     [note: 'People not injured']
+
+  Note: 'One row per crash. The main table – everything else describes it.'
+}
+
+Table fact_person [headercolor: #1E3A5F] {
+  person_sk            varchar [pk]
+  accident_no          varchar [ref: > fact_accident.accident_no]
+  road_user_type_key   int     [ref: > dim_road_user_type.road_user_type_key]
+  age_group_key        int     [ref: > dim_age_group.age_group_key]
+  sex_key              int     [ref: > dim_sex.sex_key]
+  injury_severity_key  int     [ref: > dim_severity.severity_key]
+  vehicle_id           int     [note: 'Vehicle this person was in (if any)']
+
+  Note: 'One row per person involved in a crash.'
+}
+
+Table fact_vehicle [headercolor: #1E3A5F] {
+  vehicle_sk           varchar [pk]
+  accident_no          varchar [ref: > fact_accident.accident_no]
+  vehicle_type_key     int     [ref: > dim_vehicle_type.vehicle_type_key]
+  no_occupants         int     [note: 'People in the vehicle']
+
+  Note: 'One row per vehicle involved in a crash.'
+}
+
+Table fact_accident_event [headercolor: #1E3A5F] {
+  event_sk             varchar [pk]
+  accident_no          varchar [ref: > fact_accident.accident_no]
+  sub_dca_key          int     [ref: > dim_sub_dca.sub_dca_key]
+  event_seq            int     [note: 'Order of the event within the crash']
+
+  Note: 'One row per step in how the crash unfolded.'
+}
+
+
+// ---------------------------------------------------------------------
+//  2. WHEN IT HAPPENED
+// ---------------------------------------------------------------------
+
+Table dim_date [headercolor: #2B6CB0] {
+  date_key             int     [pk]
+  full_date            date
+  year                 int
+  month                int
+  day_of_week          int
+
+  Note: 'Calendar date of the crash.'
+}
+
+Table dim_time [headercolor: #2B6CB0] {
+  time_key             int     [pk]
+  hour                 int
+
+  Note: 'Hour of day of the crash.'
+}
+
+
+// ---------------------------------------------------------------------
+//  3. WHERE IT HAPPENED
+// ---------------------------------------------------------------------
+
+Table dim_location [headercolor: #2C7A7B] {
+  location_key         int     [pk]
+  node_id              int
+  road_name            varchar
+  road_type            varchar
+  lga_name             varchar [note: 'Local council area']
+  dtp_region           varchar [note: 'Transport region']
+  deg_urban_name       varchar [note: 'How urban/rural the area is']
+  latitude             double
+  longitude            double
+
+  Note: 'Road, council area, region and map coordinates of the crash.'
+}
+
+
+// ---------------------------------------------------------------------
+//  4. ROAD & WEATHER CONDITIONS
+// ---------------------------------------------------------------------
+
+Table dim_light_condition [headercolor: #2F855A] {
+  light_condition_key  int     [pk]
+  light_condition      int
+  light_condition_desc varchar
+
+  Note: 'Daylight, dusk, dark etc.'
+}
+
+Table dim_atmospheric_cond [headercolor: #2F855A] {
+  atmos_cond_key       int     [pk]
+  atmos_cond           int
+  atmos_cond_desc      varchar
+
+  Note: 'Weather – clear, raining, fog etc.'
+}
+
+Table dim_surface_condition [headercolor: #2F855A] {
+  surface_cond_key     int     [pk]
+  surface_cond         int
+  surface_cond_desc    varchar
+
+  Note: 'Road surface – dry, wet, icy etc.'
+}
+
+Table dim_road_geometry [headercolor: #2F855A] {
+  road_geometry_key    int     [pk]
+  road_geometry        int
+  road_geometry_desc   varchar
+
+  Note: 'Road layout – intersection, straight road, bend etc.'
+}
+
+
+// ---------------------------------------------------------------------
+//  5. CRASH TYPE & SEVERITY
+// ---------------------------------------------------------------------
+
+Table dim_severity [headercolor: #B7791F] {
+  severity_key         int     [pk]
+  severity             int
+  severity_desc        varchar
+
+  Note: 'How serious – fatal, serious injury, other injury. Used for crashes and for people.'
+}
+
+Table dim_accident_type [headercolor: #B7791F] {
+  accident_type_key    int     [pk]
+  accident_type        int
+  accident_type_desc   varchar
+
+  Note: 'General crash type – collision with vehicle, pedestrian, object etc.'
+}
+
+Table dim_dca [headercolor: #B7791F] {
+  dca_key              int     [pk]
+  dca_code             varchar
+  dca_desc             varchar
+
+  Note: 'Detailed crash movement code (DCA) – e.g. rear-end, right-turn.'
+}
+
+
+// ---------------------------------------------------------------------
+//  6. PEOPLE INVOLVED
+// ---------------------------------------------------------------------
+
+Table dim_road_user_type [headercolor: #6B46C1] {
+  road_user_type_key   int     [pk]
+  road_user_type       varchar
+
+  Note: 'Driver, passenger, pedestrian, cyclist etc.'
+}
+
+Table dim_age_group [headercolor: #6B46C1] {
+  age_group_key        int     [pk]
+  age_group            varchar
+
+  Note: 'Age band of the person.'
+}
+
+Table dim_sex [headercolor: #6B46C1] {
+  sex_key              int     [pk]
+  sex                  varchar
+
+  Note: 'Sex of the person.'
+}
+
+
+// ---------------------------------------------------------------------
+//  7. VEHICLES INVOLVED
+// ---------------------------------------------------------------------
+
+Table dim_vehicle_type [headercolor: #4A5568] {
+  vehicle_type_key     int     [pk]
+  vehicle_type         varchar
+
+  Note: 'Car, truck, motorcycle, bus etc.'
+}
+
+
+// ---------------------------------------------------------------------
+//  8. CRASH EVENT SEQUENCE
+// ---------------------------------------------------------------------
+
+Table dim_sub_dca [headercolor: #9B2C2C] {
+  sub_dca_key          int     [pk]
+  sub_dca_code         varchar
+  sub_dca_desc         varchar
+
+  Note: 'Description of each individual event within a crash.'
+}
+
+
+// ---------------------------------------------------------------------
+//  TABLE GROUPS  (coloured boxes in dbdiagram.io)
+// ---------------------------------------------------------------------
+
+TableGroup crash_records [color: #1E3A5F] {
+  fact_accident
+  fact_person
+  fact_vehicle
+  fact_accident_event
+}
+
+TableGroup when_it_happened [color: #2B6CB0] {
+  dim_date
+  dim_time
+}
+
+TableGroup where_it_happened [color: #2C7A7B] {
+  dim_location
+}
+
+TableGroup road_and_weather_conditions [color: #2F855A] {
+  dim_light_condition
+  dim_atmospheric_cond
+  dim_surface_condition
+  dim_road_geometry
+}
+
+TableGroup crash_type_and_severity [color: #B7791F] {
+  dim_severity
+  dim_accident_type
+  dim_dca
+}
+
+TableGroup people_involved [color: #6B46C1] {
+  dim_road_user_type
+  dim_age_group
+  dim_sex
+}
+
+TableGroup vehicles_involved [color: #4A5568] {
+  dim_vehicle_type
+}
+
+TableGroup crash_event_sequence [color: #9B2C2C] {
+  dim_sub_dca
+}
